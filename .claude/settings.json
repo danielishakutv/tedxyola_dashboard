@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell(npm --version)",
+      "PowerShell(npx --version)",
+      "PowerShell(Move-Item -Path \"instructions_1.md\" -Destination \"$env:TEMP\\\\tedx_instructions_1.md\" -Force; Get-ChildItem -Force | Select-Object Name)"
+    ]
+  }
+}
