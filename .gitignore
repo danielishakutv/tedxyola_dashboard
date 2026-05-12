@@ -39,3 +39,26 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# composer (bootstrapped per-machine tool, not source code)
+composer.phar
+
+# laravel backend (when present)
+/backend/vendor/
+/backend/node_modules/
+/backend/storage/*.key
+/backend/storage/framework/cache/
+/backend/storage/framework/sessions/
+/backend/storage/framework/testing/
+/backend/storage/framework/views/
+/backend/storage/logs/
+/backend/bootstrap/cache/*.php
+/backend/.phpunit.result.cache
+/backend/.phpunit.cache/
+/backend/public/storage
+/backend/public/hot
+
+# editor / OS
+.idea/
+.vscode/
+Thumbs.db
