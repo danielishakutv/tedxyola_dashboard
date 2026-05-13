@@ -38,7 +38,11 @@
       "PowerShell($env:Path = \"C:\\\\xampp\\\\php;\" + $env:Path; php -m 2>&1 | Select-String -Pattern \"^\\(zip|openssl|pdo_pgsql|pgsql\\)$\" | Sort-Object)",
       "PowerShell(choco install postgresql17 --params \"/Password:tedxyola_dev\" -y --no-progress 2>&1)",
       "Read(//c/Users/USER/AppData/Local/Temp/**)",
-      "Bash(git ls-remote *)"
+      "Bash(git ls-remote *)",
+      "Bash(git commit -m ' *)",
+      "Bash(git branch *)",
+      "Bash(chmod +x deploy/deploy.sh)",
+      "Bash(git update-index *)"
     ]
   }
 }

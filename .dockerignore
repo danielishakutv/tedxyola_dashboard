@@ -1,0 +1,32 @@
+node_modules
+.next
+out
+build
+.git
+.gitignore
+.github
+README.md
+docs
+.vscode
+.idea
+Thumbs.db
+.DS_Store
+
+# env files — pulled from the host at runtime, never baked into the image
+.env
+.env.*
+!.env.example
+!.env.production.example
+
+# composer (backend tooling, not part of frontend image)
+composer.phar
+backend/vendor
+backend/node_modules
+backend/storage/logs
+backend/storage/framework/cache
+backend/storage/framework/sessions
+backend/storage/framework/views
+
+# tests / coverage
+coverage
+*.log

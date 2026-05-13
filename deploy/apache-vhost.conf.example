@@ -1,0 +1,54 @@
+# Apache reverse-proxy vhost for dashboard.tedxyola.com
+# ------------------------------------------------------
+# Paste these directives into your Webmin > Virtual Server config for
+# dashboard.tedxyola.com (both the :80 and :443 vhosts).
+#
+# Required Apache modules (enable once, then restart Apache):
+#   a2enmod proxy proxy_http rewrite headers ssl
+#   systemctl reload apache2
+#
+# The Next.js container listens on 127.0.0.1:3000 inside the VPS. This
+# vhost makes Apache forward every request for dashboard.tedxyola.com
+# to it.
+
+# --- HTTP -> HTTPS redirect (port 80) -----------------------------------
+<VirtualHost *:80>
+    ServerName  dashboard.tedxyola.com
+    ServerAlias www.dashboard.tedxyola.com
+
+    # Webmin's Let's Encrypt setup may have already configured this. If so,
+    # leave its redirect in place and skip this block.
+    RewriteEngine On
+    RewriteCond %{HTTPS} !=on
+    RewriteRule ^/?(.*) https://%{SERVER_NAME}/$1 [R=301,L]
+</VirtualHost>
+
+# --- HTTPS reverse proxy (port 443) -------------------------------------
+<VirtualHost *:443>
+    ServerName  dashboard.tedxyola.com
+
+    # Webmin will have already added the SSLEngine / SSLCertificateFile
+    # lines from its Let's Encrypt config — keep those.
+
+    # DocumentRoot is unused when proxying, but Apache still wants one.
+    DocumentRoot /home/dashboard/public_html
+
+    # Don't let Apache try to serve files from disk for these paths —
+    # the container owns them.
+    ProxyRequests Off
+    ProxyPreserveHost On
+
+    # Forward everything to the Next.js container.
+    ProxyPass        /  http://127.0.0.1:3000/
+    ProxyPassReverse /  http://127.0.0.1:3000/
+
+    # Pass through the real client info so Next.js sees the right URL/IP.
+    RequestHeader set X-Forwarded-Proto "https"
+    RequestHeader set X-Forwarded-Host  "%{HTTP_HOST}e" env=HTTP_HOST
+
+    # Generous timeout for slow first-page renders / SSR streaming.
+    ProxyTimeout 60
+
+    ErrorLog  ${APACHE_LOG_DIR}/dashboard.tedxyola.com-error.log
+    CustomLog ${APACHE_LOG_DIR}/dashboard.tedxyola.com-access.log combined
+</VirtualHost>

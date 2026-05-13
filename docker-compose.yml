@@ -1,0 +1,63 @@
+# TEDxYola production stack
+#
+# Bring up:    docker compose up -d --build
+# Tail logs:   docker compose logs -f
+# Restart:     docker compose restart
+# Stop:        docker compose down
+#
+# The web container is bound to 127.0.0.1:3000 on the host so Apache
+# (running on the VPS) can reverse-proxy to it. Nothing in this stack
+# is exposed to the public internet directly — Apache is the only edge.
+
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: tedxyola/dashboard:latest
+    container_name: tedx-web
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      # When the Laravel backend lands, set NEXT_PUBLIC_API_URL here
+      # (or in .env) — e.g. https://dashboard.tedxyola.com/api
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-}
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - tedx
+
+  postgres:
+    image: postgres:17-alpine
+    container_name: tedx-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tedxyola}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_DB: ${POSTGRES_DB:-tedxyola}
+    # Internal network only — no host port published.
+    # The web (and future Laravel) containers reach it as `postgres:5432`.
+    # To connect from your laptop, use an SSH tunnel:
+    #   ssh -L 5432:127.0.0.1:5432 root@dashboard.tedxyola.com \
+    #     -- docker exec -i tedx-postgres ...
+    # Or temporarily add `ports: ["127.0.0.1:5432:5432"]` and tunnel that.
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tedxyola} -d ${POSTGRES_DB:-tedxyola}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - tedx
+
+volumes:
+  pgdata:
+    name: tedx_pgdata
+
+networks:
+  tedx:
+    name: tedx_net
