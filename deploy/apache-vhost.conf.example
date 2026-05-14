@@ -7,7 +7,7 @@
 #   a2enmod proxy proxy_http rewrite headers ssl
 #   systemctl reload apache2
 #
-# The Next.js container listens on 127.0.0.1:3000 inside the VPS. This
+# The Next.js container listens on 127.0.0.1:3200 inside the VPS. This
 # vhost makes Apache forward every request for dashboard.tedxyola.com
 # to it.
 
@@ -39,8 +39,8 @@
     ProxyPreserveHost On
 
     # Forward everything to the Next.js container.
-    ProxyPass        /  http://127.0.0.1:3000/
-    ProxyPassReverse /  http://127.0.0.1:3000/
+    ProxyPass        /  http://127.0.0.1:3200/
+    ProxyPassReverse /  http://127.0.0.1:3200/
 
     # Pass through the real client info so Next.js sees the right URL/IP.
     RequestHeader set X-Forwarded-Proto "https"

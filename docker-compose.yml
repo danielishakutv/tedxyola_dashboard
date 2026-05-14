@@ -5,9 +5,10 @@
 # Restart:     docker compose restart
 # Stop:        docker compose down
 #
-# The web container is bound to 127.0.0.1:3000 on the host so Apache
+# The web container is bound to 127.0.0.1:3200 on the host so Apache
 # (running on the VPS) can reverse-proxy to it. Nothing in this stack
 # is exposed to the public internet directly — Apache is the only edge.
+# (Host port 3200 chosen because 3000/3003/3101 are used by other stacks.)
 
 services:
   web:
@@ -23,7 +24,7 @@ services:
       # (or in .env) — e.g. https://dashboard.tedxyola.com/api
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-}
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:3200:3000"
     depends_on:
       postgres:
         condition: service_healthy

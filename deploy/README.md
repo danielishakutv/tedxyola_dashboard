@@ -69,7 +69,7 @@ docker compose ps                  # both services should be "running"
 docker compose logs --tail=50 web  # should end with `Ready` from Next.js
 ```
 
-The Next.js container is now listening on `127.0.0.1:3000` and Postgres
+The Next.js container is now listening on `127.0.0.1:3200` and Postgres
 is on the internal Docker network only.
 
 ## 5. Wire Apache to reverse-proxy
