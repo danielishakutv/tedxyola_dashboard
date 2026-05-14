@@ -5,10 +5,12 @@
 # Restart:     docker compose restart
 # Stop:        docker compose down
 #
-# The web container is bound to 127.0.0.1:3200 on the host so Apache
-# (running on the VPS) can reverse-proxy to it. Nothing in this stack
-# is exposed to the public internet directly — Apache is the only edge.
-# (Host port 3200 chosen because 3000/3003/3101 are used by other stacks.)
+# Containers bind to 127.0.0.1 on the host so Apache (on the VPS) can
+# reverse-proxy to them. Nothing here is exposed to the public internet
+# directly — Apache is the only edge.
+#   web : 127.0.0.1:3200  (Next.js dashboard)
+#   api : 127.0.0.1:8001  (Laravel API)
+# Host ports chosen to dodge other stacks already using 3000/3003/3101/8000.
 
 services:
   web:
@@ -20,11 +22,30 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
-      # When the Laravel backend lands, set NEXT_PUBLIC_API_URL here
-      # (or in .env) — e.g. https://dashboard.tedxyola.com/api
+      # Same-origin in production: the SPA calls /api on its own host,
+      # so this can stay blank. Set it only if the API moves elsewhere.
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-}
     ports:
       - "127.0.0.1:3200:3000"
+    networks:
+      - tedx
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: tedxyola/api:latest
+    container_name: tedx-api
+    restart: unless-stopped
+    # .env is bind-mounted (not baked into the image) so secrets stay on
+    # the host and `php artisan key:generate` persists across rebuilds.
+    env_file:
+      - ./backend/.env
+    volumes:
+      - ./backend/.env:/app/.env
+      - api_storage:/app/storage
+    ports:
+      - "127.0.0.1:8001:8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -39,12 +60,11 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-tedxyola}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
       POSTGRES_DB: ${POSTGRES_DB:-tedxyola}
-    # Internal network only — no host port published.
-    # The web (and future Laravel) containers reach it as `postgres:5432`.
+    # Internal network only — no host port published. The web and api
+    # containers reach it as `postgres:5432` on the tedx_net network.
     # To connect from your laptop, use an SSH tunnel:
-    #   ssh -L 5432:127.0.0.1:5432 root@dashboard.tedxyola.com \
-    #     -- docker exec -i tedx-postgres ...
-    # Or temporarily add `ports: ["127.0.0.1:5432:5432"]` and tunnel that.
+    #   ssh -N -L 5433:127.0.0.1:5432 root@dashboard.tedxyola.com
+    # (after temporarily adding `ports: ["127.0.0.1:5432:5432"]` here).
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -58,6 +78,8 @@ services:
 volumes:
   pgdata:
     name: tedx_pgdata
+  api_storage:
+    name: tedx_api_storage
 
 networks:
   tedx:

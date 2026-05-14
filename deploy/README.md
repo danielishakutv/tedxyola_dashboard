@@ -2,6 +2,16 @@
 
 Target: Contabo VPS, Ubuntu/Debian, Apache + Webmin, domain `dashboard.tedxyola.com`.
 
+The stack is three containers behind Apache:
+
+| Container | What | Host bind |
+|---|---|---|
+| `tedx-web` | Next.js dashboard | `127.0.0.1:3200` |
+| `tedx-api` | Laravel API (FrankenPHP) | `127.0.0.1:8001` |
+| `tedx-postgres` | PostgreSQL 17 | internal only |
+
+Apache reverse-proxies `/api/` + `/sanctum/` → `tedx-api`, everything else → `tedx-web`.
+
 ## 1. One-time server prep
 
 SSH in as root (or a user with sudo):
@@ -49,53 +59,84 @@ git clone https://github.com/danielishakutv/tedxyola_dashboard.git tedxyola
 cd tedxyola
 ```
 
-## 3. Configure `.env`
+## 3. Configure environment
+
+Two `.env` files are needed — both are `.gitignore`'d and live only on the server.
+
+### a. Root `.env` (Postgres + compose)
 
 ```bash
 cp .env.production.example .env
-# generate a strong Postgres password
-openssl rand -base64 32
-# paste it into .env on the POSTGRES_PASSWORD= line
-nano .env
+openssl rand -base64 32          # generate a strong DB password
+nano .env                        # paste it into POSTGRES_PASSWORD=
 ```
 
-> Keep `.env` on the server only. It is `.gitignore`'d and never committed.
+### b. Backend `.env` (Laravel)
+
+```bash
+cp backend/.env.example backend/.env
+nano backend/.env
+```
+
+In `backend/.env` set:
+
+- `APP_KEY=` — leave **blank**; the container generates one on first boot
+  and writes it back to this file.
+- `DB_PASSWORD=` — the **same** value you put in the root `.env`'s
+  `POSTGRES_PASSWORD`.
+- `DB_HOST=postgres` — already the default; it's the compose service name.
+
+Everything else (`SESSION_DOMAIN`, `SANCTUM_STATEFUL_DOMAINS`,
+`FRONTEND_URL`) is already set for `dashboard.tedxyola.com`.
 
 ## 4. Build + start the stack
 
 ```bash
 docker compose up -d --build
-docker compose ps                  # both services should be "running"
-docker compose logs --tail=50 web  # should end with `Ready` from Next.js
+docker compose ps                       # web, api, postgres all "running"
+docker compose logs --tail=40 api        # should end with FrankenPHP starting
+docker compose logs --tail=20 web        # should end with Next.js "Ready"
 ```
 
-The Next.js container is now listening on `127.0.0.1:3200` and Postgres
-is on the internal Docker network only.
+First `api` boot runs migrations and seeds the role/permission catalog
+automatically (see `backend/docker-entrypoint.sh`).
+
+### Create the first admin account
+
+The entrypoint seeds roles & permissions but **not** users. Seed the
+starter accounts (one per role, password `password` — change them after
+first login):
+
+```bash
+docker compose exec api php artisan db:seed --class=UserSeeder --force
+```
+
+That creates `admin@tedxyola.com` (Super Admin) among others.
 
 ## 5. Wire Apache to reverse-proxy
 
-Open Webmin → Virtual Server for `dashboard.tedxyola.com` → Edit Directives
-(or edit `/etc/apache2/sites-available/dashboard.tedxyola.com.conf`
-directly), and paste the directives from
-[`apache-vhost.conf.example`](apache-vhost.conf.example) into the `:443`
-vhost. Keep Webmin's existing `SSLCertificateFile` lines.
-
-Then:
-
 ```bash
-apachectl configtest && systemctl reload apache2
+sudo bash deploy/wire-apache.sh
 ```
 
-Visit https://dashboard.tedxyola.com — it should serve the Next.js app.
+It locates the real vhost file, backs it up, injects the `/api/`,
+`/sanctum/`, and `/` proxy rules into the `:443` block, runs
+`apachectl configtest`, and reloads — rolling back on any error. Re-running
+it is safe: it replaces its own previously injected block.
+
+Then verify:
+
+```bash
+curl -I https://dashboard.tedxyola.com           # dashboard -> 200
+curl -i https://dashboard.tedxyola.com/api/me    # API -> 401 JSON (not logged in)
+```
 
 ## 6. Day-to-day deploys
 
 Locally:
 
 ```bash
-git add -A
-git commit -m "your change"
-git push
+git add -A && git commit -m "your change" && git push
 ```
 
 On the VPS:
@@ -105,30 +146,34 @@ cd /opt/tedxyola
 bash deploy/deploy.sh
 ```
 
-That pulls, rebuilds the image, and rolls the container. Zero
-configuration changes needed for ordinary code changes.
+That pulls, rebuilds the images, and rolls the containers. The `api`
+entrypoint re-runs migrations (idempotent) on every boot, so schema
+changes ship with a normal deploy.
 
 ## Common operations
 
 | Task | Command (from `/opt/tedxyola`) |
 |---|---|
-| Tail web logs | `docker compose logs -f web` |
-| Tail DB logs | `docker compose logs -f postgres` |
-| Restart web only | `docker compose restart web` |
-| Open psql in the DB | `docker compose exec postgres psql -U tedxyola -d tedxyola` |
+| Tail web / api / db logs | `docker compose logs -f web` (or `api`, `postgres`) |
+| Restart one service | `docker compose restart api` |
+| Artisan command | `docker compose exec api php artisan <cmd>` |
+| Open psql | `docker compose exec postgres psql -U tedxyola -d tedxyola` |
+| Re-seed roles/permissions | `docker compose exec api php artisan db:seed --class=RolePermissionSeeder --force` |
 | Back up Postgres | `docker compose exec postgres pg_dump -U tedxyola tedxyola > backup-$(date +%F).sql` |
-| Tear it down | `docker compose down` (volume `tedx_pgdata` is preserved) |
-| Tear it down + drop data | `docker compose down -v` (⚠️ wipes Postgres) |
+| Tear down (keep data) | `docker compose down` |
+| Tear down + wipe data | `docker compose down -v` (⚠️ drops Postgres + storage) |
 
 ## Notes
 
-- **Postgres is internal-only.** No host port is published. The web (and
-  future Laravel) containers reach it as `postgres:5432` on the internal
-  Docker network. To connect from your laptop, SSH-tunnel and `docker exec`
-  into it, or temporarily add a `127.0.0.1:5432:5432` port mapping.
-- **TLS** is terminated by Apache (Let's Encrypt via Webmin). The
-  container itself speaks plain HTTP on the loopback interface.
-- **Phase 2 backend.** When the Laravel API service is added to
-  `docker-compose.yml`, this same Apache vhost will need an extra
-  `ProxyPass /api/  http://127.0.0.1:8000/` directive — that change is
-  staged for when the backend exists.
+- **Postgres is internal-only.** No host port is published; `web` and
+  `api` reach it as `postgres:5432` on the `tedx_net` network. To connect
+  from your laptop, temporarily add `ports: ["127.0.0.1:5432:5432"]` to the
+  `postgres` service and SSH-tunnel it:
+  `ssh -N -L 5433:127.0.0.1:5432 root@dashboard.tedxyola.com`.
+- **TLS** is terminated by Apache (Let's Encrypt via Webmin). Containers
+  speak plain HTTP on the loopback interface; `X-Forwarded-Proto: https`
+  tells Laravel/Next.js the original scheme.
+- **Secrets** (`.env`, `backend/.env`) live only on the server. The
+  `.example` files are the committed templates.
+- **APP_KEY** is generated on first `api` boot and written back to
+  `backend/.env` (bind-mounted), so it survives rebuilds.

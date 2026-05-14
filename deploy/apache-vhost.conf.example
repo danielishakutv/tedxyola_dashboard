@@ -1,15 +1,18 @@
 # Apache reverse-proxy vhost for dashboard.tedxyola.com
 # ------------------------------------------------------
-# Paste these directives into your Webmin > Virtual Server config for
-# dashboard.tedxyola.com (both the :80 and :443 vhosts).
+# In most cases you don't need to paste this by hand — run
+# `sudo bash deploy/wire-apache.sh`, which finds the real vhost file and
+# injects the proxy block for you. This file documents what that script
+# adds, and is here for reference / manual setups.
 #
 # Required Apache modules (enable once, then restart Apache):
 #   a2enmod proxy proxy_http rewrite headers ssl
 #   systemctl reload apache2
 #
-# The Next.js container listens on 127.0.0.1:3200 inside the VPS. This
-# vhost makes Apache forward every request for dashboard.tedxyola.com
-# to it.
+# Routing:
+#   /api/      -> Laravel API container   (127.0.0.1:8001)
+#   /sanctum/  -> Laravel API container   (Sanctum CSRF-cookie route)
+#   /          -> Next.js dashboard       (127.0.0.1:3200)
 
 # --- HTTP -> HTTPS redirect (port 80) -----------------------------------
 <VirtualHost *:80>
@@ -33,18 +36,24 @@
     # DocumentRoot is unused when proxying, but Apache still wants one.
     DocumentRoot /home/dashboard/public_html
 
-    # Don't let Apache try to serve files from disk for these paths —
-    # the container owns them.
     ProxyRequests Off
     ProxyPreserveHost On
 
-    # Forward everything to the Next.js container.
-    ProxyPass        /  http://127.0.0.1:3200/
-    ProxyPassReverse /  http://127.0.0.1:3200/
+    # ORDER MATTERS: Apache uses the first matching ProxyPass, so the
+    # specific /api/ and /sanctum/ rules must come before the / catch-all.
 
-    # Pass through the real client info so Next.js sees the right URL/IP.
+    # Laravel API + Sanctum CSRF-cookie route -> API container
+    ProxyPass        /api/      http://127.0.0.1:8001/api/
+    ProxyPassReverse /api/      http://127.0.0.1:8001/api/
+    ProxyPass        /sanctum/  http://127.0.0.1:8001/sanctum/
+    ProxyPassReverse /sanctum/  http://127.0.0.1:8001/sanctum/
+
+    # Everything else -> Next.js dashboard container
+    ProxyPass        /          http://127.0.0.1:3200/
+    ProxyPassReverse /          http://127.0.0.1:3200/
+
+    # Tell the containers the original request was HTTPS.
     RequestHeader set X-Forwarded-Proto "https"
-    RequestHeader set X-Forwarded-Host  "%{HTTP_HOST}e" env=HTTP_HOST
 
     # Generous timeout for slow first-page renders / SSR streaming.
     ProxyTimeout 60
